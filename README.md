@@ -30,9 +30,9 @@ console.log(metrics)
 
 ## Usage Without Prometheus
 
-`dhtStats.toString()` returns a string overview of all stats.
+`stats.toString()` returns a string overview of all stats.
 
-`dhtStats.toJson()` returns a JSON overview of all stats.
+`stats.toJson()` returns a JSON overview of all stats.
 
 ## API
 
@@ -48,6 +48,6 @@ Registers all stats as metrics with `promClient`.
 
 ```js
 {
-  includeDetailed: false // Set to true to include additional detail, including the buckets of the dht_requests_per_query histogram, for percentiles. Note: adds additional time series.
+  includeDetailed: false // Default false. Set to true to include additional detail, including the buckets of the dht_requests_per_query histogram, for percentiles. Note: adds additional time series.
 }
 ```
