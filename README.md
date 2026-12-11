@@ -28,6 +28,8 @@ const metrics = await promClient.register.metrics()
 console.log(metrics)
 ```
 
+`stats.registerPrometheusMetrics(promClient, { includeDetailed: true })` also exports the buckets of the `dht_requests_per_query` histogram, for percentiles. They add many time series, so by default only its `_sum` and `_count` are exported.
+
 ## Usage Without Prometheus
 
 `dhtStats.toString()` returns a string overview of all stats.
