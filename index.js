@@ -250,7 +250,7 @@ UDX Stats
   - udx_packets_dropped_total: ${this.udxPacketsDropped}`
   }
 
-  registerPrometheusMetrics(promClient) {
+  registerPrometheusMetrics(promClient, { includeDetailed = false } = {}) {
     const self = this
     new promClient.Gauge({
       // eslint-disable-line no-new
@@ -361,22 +361,24 @@ UDX Stats
       }
     })
 
-    const requestsPerQuery = new promClient.Histogram({
-      name: 'dht_requests_per_query',
-      help: 'Requests a query sent while iterating, observed when it closes. source is where its first candidates came from (seeded: passed by the caller, cache: closest peers cache, table: routing table) and from_table whether it used the routing table at all, at the start or as a fallback',
-      labelNames: ['background', 'source', 'from_table'],
-      buckets: [0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 60, 80, 100, 150, 200, 300]
-    })
+    if (includeDetailed) {
+      const requestsPerQuery = new promClient.Histogram({
+        name: 'dht_requests_per_query',
+        help: 'Requests a query sent while iterating, observed when it closes. source is where its first candidates came from (seeded: passed by the caller, cache: closest peers cache, table: routing table) and from_table whether it used the routing table at all, at the start or as a fallback',
+        labelNames: ['background', 'source', 'from_table'],
+        buckets: [0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 60, 80, 100, 150, 200, 300]
+      })
 
-    // Only emitted by dht-rpc >= 6.31.1
-    self.dht.on('query-close', (query) => {
-      const labels = {
-        background: query.background ? 'true' : 'false',
-        source: query.seeded ? 'seeded' : query.cached ? 'cache' : 'table',
-        from_table: query.fromTable ? 'true' : 'false'
-      }
-      requestsPerQuery.observe(labels, query.requests)
-    })
+      // Only emitted by dht-rpc >= 6.31.1
+      self.dht.on('query-close', (query) => {
+        const labels = {
+          background: query.background ? 'true' : 'false',
+          source: query.seeded ? 'seeded' : query.cached ? 'cache' : 'table',
+          from_table: query.fromTable ? 'true' : 'false'
+        }
+        requestsPerQuery.observe(labels, query.requests)
+      })
+    }
 
     new promClient.Gauge({
       // eslint-disable-line no-new

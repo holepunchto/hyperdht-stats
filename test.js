@@ -12,7 +12,7 @@ test('Prometheus metrics', async (t) => {
 
   const dht = new Hyperdht({ bootstrap, firewalled: false, host: '127.0.0.1' })
   const stats = new HyperDhtStats(dht)
-  stats.registerPrometheusMetrics(promClient)
+  stats.registerPrometheusMetrics(promClient, { includeDetailed: true })
 
   t.teardown(async () => {
     promClient.register.clear()
@@ -237,7 +237,9 @@ test('toJson', async (t) => {
   })
 
   const nrStrStats = stats.toString().split('\n').length - 2 // 2 headers, all other lines are stats
-  const nrPromStats = (await promClient.register.metrics()).split('\n\n').length
+  const promMetrics = await promClient.register.metrics()
+  const nrPromStats = promMetrics.split('\n\n').length
+  t.absent(promMetrics.includes('dht_requests_per_query'), 'detailed metrics are opt-in')
 
   // Some stats are nested for JSON, so we want to count all the nested stats
   const countStats = (obj) =>
@@ -249,9 +251,7 @@ test('toJson', async (t) => {
 
   t.is(nrStrStats, 49, 'expected nr of stats')
   t.is(nrJsonStats, nrStrStats)
-  // Prometheus lacks dht_nr_records (not set since not yet persisted) but has
-  // the dht_requests_per_query histogram on top, so both offsets cancel out
-  t.is(nrPromStats, nrStrStats, 'equal prometheus and JSON stats')
+  t.is(nrPromStats + 1, nrStrStats, 'equal prometheus and JSON stats') // dht_nr_records not set since not yet persisted
 })
 
 function getMetricValue(lines, name, { errOnNoMatch = true } = {}) {

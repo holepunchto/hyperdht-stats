@@ -28,6 +28,8 @@ const metrics = await promClient.register.metrics()
 console.log(metrics)
 ```
 
+`stats.registerPrometheusMetrics(promClient, { includeDetailed: true })` also registers the detailed metrics, which add many time series (currently the `dht_requests_per_query` histogram). Defaults to `false`.
+
 ## Usage Without Prometheus
 
 `dhtStats.toString()` returns a string overview of all stats.
