@@ -156,6 +156,11 @@ test('Prometheus metrics', async (t) => {
     const foreground = { background: 'false', source: 'table', from_table: 'true' }
     t.is(sumMetric(lines, 'dht_requests_per_query_count', foreground), 1, 'query observed')
     t.is(sumMetric(lines, 'dht_requests_per_query_sum', foreground), q.requests, 'query requests')
+    t.is(
+      sumMetric(lines, 'dht_requests_per_query_bucket', { ...foreground, le: '300' }),
+      1,
+      'buckets exported with includeDetailed'
+    )
     t.ok(
       sumMetric(lines, 'dht_requests_per_query_count', { background: 'true' }) > 0,
       'background queries observed'
@@ -237,9 +242,7 @@ test('toJson', async (t) => {
   })
 
   const nrStrStats = stats.toString().split('\n').length - 2 // 2 headers, all other lines are stats
-  const promMetrics = await promClient.register.metrics()
-  const nrPromStats = promMetrics.split('\n\n').length
-  t.absent(promMetrics.includes('dht_requests_per_query'), 'detailed metrics are opt-in')
+  const nrPromStats = (await promClient.register.metrics()).split('\n\n').length
 
   // Some stats are nested for JSON, so we want to count all the nested stats
   const countStats = (obj) =>
@@ -251,7 +254,40 @@ test('toJson', async (t) => {
 
   t.is(nrStrStats, 49, 'expected nr of stats')
   t.is(nrJsonStats, nrStrStats)
-  t.is(nrPromStats + 1, nrStrStats, 'equal prometheus and JSON stats') // dht_nr_records not set since not yet persisted
+  // Prometheus lacks dht_nr_records (not set since not yet persisted) but has
+  // the dht_requests_per_query histogram on top, so both offsets cancel out
+  t.is(nrPromStats, nrStrStats, 'equal prometheus and JSON stats')
+})
+
+test('dht_requests_per_query only exports its buckets with includeDetailed', async (t) => {
+  const testnet = await createTestnet()
+  const bootstrap = testnet.bootstrap
+
+  const dht = new Hyperdht({ bootstrap, firewalled: false, host: '127.0.0.1' })
+  const stats = new HyperDhtStats(dht)
+  stats.registerPrometheusMetrics(promClient)
+
+  t.teardown(async () => {
+    promClient.register.clear()
+    await dht.destroy()
+    await testnet.destroy()
+  })
+
+  await dht.fullyBootstrapped()
+  const q = dht.findNode(dht.table.id)
+  await q.finished()
+
+  const lines = (await promClient.register.metrics()).split('\n')
+  const foreground = { background: 'false', source: 'table', from_table: 'true' }
+  t.is(sumMetric(lines, 'dht_requests_per_query_count', foreground), 1, 'query observed')
+  t.is(sumMetric(lines, 'dht_requests_per_query_sum', foreground), q.requests, 'query requests')
+
+  const buckets = lines.filter((l) => l.startsWith('dht_requests_per_query_bucket{'))
+  t.ok(buckets.length > 0, 'series exported')
+  t.ok(
+    buckets.every((l) => l.includes('le="+Inf"')),
+    'only the +Inf bucket'
+  )
 })
 
 function getMetricValue(lines, name, { errOnNoMatch = true } = {}) {
