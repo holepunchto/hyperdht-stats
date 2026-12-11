@@ -13,12 +13,12 @@ npm i hyperdht-stats
 To use with Prometheus:
 
 ```
-const Hyperdht = require('Hyperdht')
+const Hyperdht = require('hyperdht')
 const DhtStats = require('hyperdht-stats')
 const promClient = require('bare-prom-client')
 
 const dht = new Hyperdht()
-const stats = new DhtStats(swarm)
+const stats = new DhtStats(dht)
 
 stats.registerPrometheusMetrics(promClient)
 
@@ -28,10 +28,26 @@ const metrics = await promClient.register.metrics()
 console.log(metrics)
 ```
 
-`stats.registerPrometheusMetrics(promClient, { includeDetailed: true })` also exports the buckets of the `dht_requests_per_query` histogram, for percentiles. They add many time series, so by default only its `_sum` and `_count` are exported.
-
 ## Usage Without Prometheus
 
 `dhtStats.toString()` returns a string overview of all stats.
 
 `dhtStats.toJson()` returns a JSON overview of all stats.
+
+## API
+
+#### `const stats = new DhtStats(dht)`
+
+Creates a stats instance for the HyperDHT instance `dht`.
+
+#### `stats.registerPrometheusMetrics(promClient, opts = {})`
+
+Registers all stats as metrics with `promClient`.
+
+`opts` include:
+
+```js
+{
+  includeDetailed: false // Set to true to include additional detail, including the buckets of the dht_requests_per_query histogram, for percentiles. Note: adds additional time series.
+}
+```
