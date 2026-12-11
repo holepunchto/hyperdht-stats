@@ -32,7 +32,8 @@ class HyperDhtStats {
   }
 
   get queries() {
-    return this.dht.stats.queries
+    // requests and background are for compat with dht-rpc < 6.31.1
+    return { requests: 0, background: { total: 0, requests: 0 }, ...this.dht.stats.queries }
   }
 
   get pingCmds() {
@@ -180,7 +181,7 @@ class HyperDhtStats {
       relaying: { ...this.relaying },
       requests: { ...this.requests },
       socketPool: { ...this.socketPool },
-      queries: { ...this.queries },
+      queries: { ...this.queries, background: { ...this.queries.background } },
       pingCmds: { ...this.pingCmds },
       pingNatCmds: { ...this.pingNatCmds },
       findNodeCmds: { ...this.findNodeCmds },
@@ -230,6 +231,9 @@ class HyperDhtStats {
   - dht_socket_pool_sockets_removed: ${this.socketPool.socketsRemoved}
   - dht_active_queries: ${this.queries.active}
   - dht_total_queries: ${this.queries.total}
+  - dht_total_query_requests: ${this.queries.requests}
+  - dht_total_background_queries: ${this.queries.background.total}
+  - dht_total_background_query_requests: ${this.queries.background.requests}
   - dht_ping_received: ${this.pingCmds.rx}
   - dht_ping_transmitted: ${this.pingCmds.tx}
   - dht_ping_nat_received: ${this.pingNatCmds.rx}
@@ -331,6 +335,47 @@ UDX Stats
       collect() {
         this.set(self.queries.total)
       }
+    })
+
+    new promClient.Gauge({
+      name: 'dht_total_query_requests',
+      help: 'Total requests sent by queries while iterating, excluding commits, down hints and retries (a subset of dht_total_requests)',
+      collect() {
+        this.set(self.queries.requests)
+      }
+    })
+
+    new promClient.Gauge({
+      name: 'dht_total_background_queries',
+      help: 'Total queries the dht-rpc instance ran itself to bootstrap and refresh its routing table (a subset of dht_total_queries)',
+      collect() {
+        this.set(self.queries.background.total)
+      }
+    })
+
+    new promClient.Gauge({
+      name: 'dht_total_background_query_requests',
+      help: 'Total requests sent by background queries while iterating (a subset of dht_total_query_requests)',
+      collect() {
+        this.set(self.queries.background.requests)
+      }
+    })
+
+    const requestsPerQuery = new promClient.Histogram({
+      name: 'dht_requests_per_query',
+      help: 'Requests a query sent while iterating, observed when it closes. source is where its first candidates came from (seeded: passed by the caller, cache: closest peers cache, table: routing table) and from_table whether it used the routing table at all, at the start or as a fallback',
+      labelNames: ['background', 'source', 'from_table'],
+      buckets: [0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 60, 80, 100, 150, 200, 300]
+    })
+
+    // Only emitted by dht-rpc >= 6.31.1
+    self.dht.on('query-close', (query) => {
+      const labels = {
+        background: query.background ? 'true' : 'false',
+        source: query.seeded ? 'seeded' : query.cached ? 'cache' : 'table',
+        from_table: query.fromTable ? 'true' : 'false'
+      }
+      requestsPerQuery.observe(labels, query.requests)
     })
 
     new promClient.Gauge({

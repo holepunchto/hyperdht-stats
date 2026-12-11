@@ -40,6 +40,14 @@ test('Prometheus metrics', async (t) => {
     t.is(getMetricValue(lines, 'dht_relay_aborts'), 0, 'dht_relay_aborts')
     t.is(getMetricValue(lines, 'dht_active_queries'), 0, 'dht_active_queries')
     t.is(getMetricValue(lines, 'dht_total_queries'), 0, 'dht_total_queries')
+    t.is(getMetricValue(lines, 'dht_total_query_requests'), 0, 'dht_total_query_requests')
+    t.is(getMetricValue(lines, 'dht_total_background_queries'), 0, 'dht_total_background_queries')
+    t.is(
+      getMetricValue(lines, 'dht_total_background_query_requests'),
+      0,
+      'dht_total_background_query_requests'
+    )
+    t.is(sumMetric(lines, 'dht_requests_per_query_count'), 0, 'dht_requests_per_query_count')
     t.is(getMetricValue(lines, 'dht_total_requests'), 0, 'init dht_total_requests')
     t.is(getMetricValue(lines, 'dht_active_requests'), 0, 'init dht_active_requests')
     t.is(getMetricValue(lines, 'dht_socket_pool_sockets_added'), 0, 'dht_socket_pool_sockets_added')
@@ -129,6 +137,32 @@ test('Prometheus metrics', async (t) => {
   }
 
   {
+    const q = dht.findNode(dht.table.id)
+    await q.finished()
+
+    const metrics = await promClient.register.metrics()
+    const lines = metrics.split('\n')
+
+    const backgroundRequests = getMetricValue(lines, 'dht_total_background_query_requests')
+    t.ok(getMetricValue(lines, 'dht_total_background_queries') > 0, 'bootstrapping ran queries')
+    t.ok(backgroundRequests > 0, 'bootstrapping sent query requests')
+    t.is(
+      getMetricValue(lines, 'dht_total_query_requests'),
+      backgroundRequests + q.requests,
+      'dht_total_query_requests adds up the background and foreground requests'
+    )
+
+    // Background queries from bootstrapping may still be running, so only check the foreground one
+    const foreground = { background: 'false', source: 'table', from_table: 'true' }
+    t.is(sumMetric(lines, 'dht_requests_per_query_count', foreground), 1, 'query observed')
+    t.is(sumMetric(lines, 'dht_requests_per_query_sum', foreground), q.requests, 'query requests')
+    t.ok(
+      sumMetric(lines, 'dht_requests_per_query_count', { background: 'true' }) > 0,
+      'background queries observed'
+    )
+  }
+
+  {
     const nrConnections = 2
     const clients = []
     t.teardown(async () => {
@@ -205,16 +239,19 @@ test('toJson', async (t) => {
   const nrStrStats = stats.toString().split('\n').length - 2 // 2 headers, all other lines are stats
   const nrPromStats = (await promClient.register.metrics()).split('\n\n').length
 
-  const jsonStats = stats.toJson()
-  let nrJsonStats = 0
-  for (const value of Object.values(jsonStats)) {
-    // Some stats are nested for JSON, so we want to count all the nested stats
-    nrJsonStats += value !== null && typeof value === 'object' ? [...Object.keys(value)].length : 1
-  }
+  // Some stats are nested for JSON, so we want to count all the nested stats
+  const countStats = (obj) =>
+    Object.values(obj).reduce(
+      (n, value) => n + (value !== null && typeof value === 'object' ? countStats(value) : 1),
+      0
+    )
+  const nrJsonStats = countStats(stats.toJson())
 
-  t.is(nrStrStats, 46, 'expected nr of stats')
+  t.is(nrStrStats, 49, 'expected nr of stats')
   t.is(nrJsonStats, nrStrStats)
-  t.is(nrPromStats + 1, nrStrStats, 'equal prometheus and JSON stats') // dht_nr_records not set since not yet persisted
+  // Prometheus lacks dht_nr_records (not set since not yet persisted) but has
+  // the dht_requests_per_query histogram on top, so both offsets cancel out
+  t.is(nrPromStats, nrStrStats, 'equal prometheus and JSON stats')
 })
 
 function getMetricValue(lines, name, { errOnNoMatch = true } = {}) {
@@ -228,4 +265,16 @@ function getMetricValue(lines, name, { errOnNoMatch = true } = {}) {
   if (DEBUG) console.log(name, '->', value)
 
   return value
+}
+
+// Sums the values of all series of a labelled metric that have the given labels
+function sumMetric(lines, name, labels = {}) {
+  const wanted = Object.entries(labels).map(([k, v]) => `${k}="${v}"`)
+  let sum = 0
+  for (const line of lines) {
+    if (!line.startsWith(`${name}{`)) continue
+    const [series, value] = line.split(' ')
+    if (wanted.every((label) => series.includes(label))) sum += parseInt(value)
+  }
+  return sum
 }

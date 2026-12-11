@@ -26,6 +26,7 @@
   "devDependencies": {
     "bare-prom-client": "^15.1.9",
     "brittle": "^4.0.0",
+    "dht-rpc": "^6.31.1",
     "hyperdht": "^6.34.0",
     "lunte": "^1.8.6",
     "prettier": "^3.6.2",
